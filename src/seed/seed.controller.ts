@@ -1,7 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 
-import { ValidRoles } from '../auth/interfaces';
 import { Auth } from '../auth/decorators';
 
 import { SeedService } from './seed.service';
@@ -12,7 +11,7 @@ export class SeedController {
   constructor(private readonly seedService: SeedService) {}
 
   @Get()
-  // @Auth( ValidRoles.admin )
+  //@Auth(ValidRoles.admin)
   @ApiOperation({
     summary: 'Destruye y crea una nueva base de datos',
     description:

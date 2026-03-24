@@ -5,6 +5,7 @@ import { AuthModule } from './../auth/auth.module';
 
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
+import { MessagesWsModule } from '../messages-ws/messages-ws.module';
 
 import { Product, ProductImage } from './entities';
 
@@ -12,12 +13,10 @@ import { Product, ProductImage } from './entities';
   controllers: [ProductsController],
   providers: [ProductsService],
   imports: [
-    TypeOrmModule.forFeature([ Product, ProductImage ]),
+    TypeOrmModule.forFeature([Product, ProductImage]),
     AuthModule,
+    MessagesWsModule
   ],
-  exports: [
-    ProductsService,
-    TypeOrmModule,
-  ]
+  exports: [ProductsService, TypeOrmModule],
 })
 export class ProductsModule {}

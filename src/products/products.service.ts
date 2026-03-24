@@ -7,15 +7,18 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
-  ArrayContains,
+  ArrayOverlap,
   Between,
   DataSource,
+  FindOptionsWhere,
   ILike,
   In,
   LessThanOrEqual,
   MoreThanOrEqual,
   Repository,
 } from 'typeorm';
+import { existsSync, unlinkSync } from 'fs';
+import { join } from 'path';
 
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -24,6 +27,7 @@ import { PaginationDto } from 'src/common/dtos/pagination.dto';
 import { validate as isUUID } from 'uuid';
 import { ProductImage, Product } from './entities';
 import { User } from '../auth/entities/user.entity';
+import { MessagesWsGateway } from '../messages-ws/messages-ws.gateway';
 
 @Injectable()
 export class ProductsService {
@@ -37,6 +41,7 @@ export class ProductsService {
     private readonly productImageRepository: Repository<ProductImage>,
 
     private readonly dataSource: DataSource,
+    private readonly notificationsGateway: MessagesWsGateway,
   ) {}
 
   async create(createProductDto: CreateProductDto, user: User) {
@@ -55,57 +60,24 @@ export class ProductsService {
 
       return { ...product, images };
     } catch (error) {
-      this.handleDBExceptions(error);
+      this.handleDBExceptions(error as Error & { code?: string; detail?: string });
     }
   }
 
   async findAll(paginationDto: PaginationDto) {
-    const {
-      limit = 10,
-      offset = 0,
-      gender = '',
-      minPrice,
-      maxPrice,
-      sizes,
-      q: query,
-    } = paginationDto;
+    const { limit = 10, offset = 0 } = paginationDto;
+    const where = this.buildWhereConditions(paginationDto);
 
-    const sizesArray = sizes ? sizes.toUpperCase().split(',') : undefined;
-
-    const priceWhere =
-      minPrice !== undefined && maxPrice !== undefined
-        ? Between(minPrice, maxPrice)
-        : minPrice !== undefined
-        ? MoreThanOrEqual(minPrice)
-        : maxPrice !== undefined
-        ? LessThanOrEqual(maxPrice)
-        : undefined;
-
-    const products = await this.productRepository.find({
-      take: limit,
-      skip: offset,
-      relations: {
-        images: true,
-      },
-      order: {
-        id: 'ASC',
-      },
-      where: {
-        gender: gender ? gender : undefined,
-        price: priceWhere,
-        sizes: sizesArray ? ArrayContains(sizesArray) : undefined,
-        title: query ? ILike(`%${query}%`) : undefined,
-      },
-    });
-
-    const totalProducts = await this.productRepository.count({
-      where: {
-        gender: gender ? gender : undefined,
-        price: priceWhere,
-        sizes: sizesArray ? ArrayContains(sizesArray) : undefined,
-        title: query ? ILike(`%${query}%`) : undefined,
-      },
-    });
+    const [products, totalProducts] = await Promise.all([
+      this.productRepository.find({
+        take: limit,
+        skip: offset,
+        relations: { images: true },
+        order: { id: 'ASC' },
+        where,
+      }),
+      this.productRepository.count({ where }),
+    ]);
 
     return {
       count: totalProducts,
@@ -117,14 +89,50 @@ export class ProductsService {
     };
   }
 
+  private buildWhereConditions(paginationDto: PaginationDto): FindOptionsWhere<Product> {
+    const { category, minPrice, maxPrice, units, q: query, sizes, gender, isOnOffer, stockFilter } = paginationDto;
+
+    const unitsArray = units?.toUpperCase().split(',');
+    const sizesArray = sizes?.toUpperCase().split(',');
+    const genderArray = gender?.toLowerCase().split(',');
+
+    const where: FindOptionsWhere<Product> = {
+      price: this.getPriceRange(minPrice, maxPrice),
+      units: unitsArray ? ArrayOverlap(unitsArray) : undefined,
+      sizes: sizesArray ? ArrayOverlap(sizesArray) : undefined,
+      gender: genderArray && genderArray.length > 0 ? In(genderArray) : undefined,
+      title: query ? ILike(`%${query}%`) : undefined,
+    };
+
+    if (category) where.category = category;
+    if (isOnOffer === 'true') where.isOnOffer = true;
+    if (isOnOffer === 'false') where.isOnOffer = false;
+
+    if (stockFilter === 'outOfStock') where.stock = 0;
+    if (stockFilter === 'lowStock') where.stock = Between(1, 5);
+    if (stockFilter === 'inStock') where.stock = MoreThanOrEqual(6);
+
+    return where;
+  }
+
+  private getPriceRange(minPrice?: number, maxPrice?: number) {
+    if (minPrice !== undefined && maxPrice !== undefined) return Between(minPrice, maxPrice);
+    if (minPrice !== undefined) return MoreThanOrEqual(minPrice);
+    if (maxPrice !== undefined) return LessThanOrEqual(maxPrice);
+    return undefined;
+  }
+
   async findOne(term: string) {
-    let product: Product;
+    let product: Product | null;
 
     if (isUUID(term)) {
-      product = await this.productRepository.findOneBy({ id: term });
+      product = await this.productRepository.findOne({
+        where: { id: term },
+        relations: { images: true },
+      });
     } else {
-      const queryBuilder = this.productRepository.createQueryBuilder('prod');
-      product = await queryBuilder
+      product = await this.productRepository
+        .createQueryBuilder('prod')
         .where('UPPER(title) =:title or slug =:slug', {
           title: term.toUpperCase(),
           slug: term.toLowerCase(),
@@ -134,78 +142,102 @@ export class ProductsService {
     }
 
     if (!product) throw new NotFoundException(`Product with ${term} not found`);
-
     return product;
   }
 
   async findOnePlain(term: string) {
     const { images = [], ...rest } = await this.findOne(term);
-    return {
-      ...rest,
-      images: images.map((image) => image.url),
-    };
+    return { ...rest, images: images.map((image) => image.url) };
   }
 
   async update(id: string, updateProductDto: UpdateProductDto, user: User) {
     const { images, ...toUpdate } = updateProductDto;
-
     const product = await this.productRepository.preload({ id, ...toUpdate });
 
-    if (!product)
-      throw new NotFoundException(`Product with id: ${id} not found`);
+    if (!product) throw new NotFoundException(`Product with id: ${id} not found`);
 
-    // Create query runner
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
       if (images) {
+        await this.removeOrphanedImageFiles(id, images);
         await queryRunner.manager.delete(ProductImage, { product: { id } });
-
-        product.images = images.map((image) =>
-          this.productImageRepository.create({ url: image }),
-        );
+        product.images = images.map((image) => this.productImageRepository.create({ url: image }));
       }
 
-      // await this.productRepository.save( product );
       product.user = user;
-
       await queryRunner.manager.save(product);
-
       await queryRunner.commitTransaction();
-      await queryRunner.release();
 
       return this.findOnePlain(id);
     } catch (error) {
       await queryRunner.rollbackTransaction();
+      this.handleDBExceptions(error as Error);
+    } finally {
       await queryRunner.release();
-      this.handleDBExceptions(error);
+    }
+  }
+
+  private checkStockAlert(product: Product) {
+    if (product.stock <= product.lowStockThreshold) {
+      this.notificationsGateway.notifyAdmins(
+        'stock', 
+        `Alerta de stock: "${product.title}" solo tiene ${product.stock} unidades.`,
+        { productId: product.id }
+      );
     }
   }
 
   async remove(id: string) {
-    const product = await this.findOne(id);
-    await this.productRepository.remove(product);
-  }
+    try {
+      const product = await this.findOne(id);
 
-  private handleDBExceptions(error: any) {
-    if (error.code === '23505') throw new BadRequestException(error.detail);
+      // Borrar imágenes del disco antes de borrar de la DB
+      if (product.images) {
+        for (const img of product.images) {
+          this.deleteImageFile(img.url);
+        }
+      }
 
-    this.logger.error(error);
-    // console.log(error)
-    throw new InternalServerErrorException(
-      'Unexpected error, check server logs',
-    );
+      await this.productRepository.remove(product);
+    } catch (error) {
+      this.handleDBExceptions(error as Error & { code?: string; detail?: string });
+    }
   }
 
   async deleteAllProducts() {
     const query = this.productRepository.createQueryBuilder('product');
-
     try {
       return await query.delete().where({}).execute();
     } catch (error) {
-      this.handleDBExceptions(error);
+      this.handleDBExceptions(error as Error);
     }
+  }
+
+  private async removeOrphanedImageFiles(productId: string, imagesToKeep: string[]): Promise<void> {
+    const currentImages = await this.productImageRepository.find({ where: { product: { id: productId } } });
+    const orphanedImages = currentImages.filter((img) => !imagesToKeep.includes(img.url));
+    for (const img of orphanedImages) {
+      this.deleteImageFile(img.url);
+    }
+  }
+
+  private deleteImageFile(filename: string): void {
+    const filePath = join(__dirname, '../../static/products', filename);
+    if (existsSync(filePath)) {
+      try {
+        unlinkSync(filePath);
+      } catch (error) {
+        this.logger.warn(`Could not delete image file: ${filename}`);
+      }
+    }
+  }
+
+  private handleDBExceptions(error: Error & { code?: string; detail?: string }) {
+    if (error.code === '23505') throw new BadRequestException(error.detail);
+    this.logger.error(error);
+    throw new InternalServerErrorException('Unexpected error, check server logs');
   }
 }

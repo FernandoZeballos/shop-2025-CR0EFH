@@ -1,68 +1,54 @@
-import { JwtService } from '@nestjs/jwt';
-import { OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import {
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+} from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { JwtPayload } from '../auth/interfaces';
-import { NewMessageDto } from './dtos/new-message.dto';
-import { MessagesWsService } from './messages-ws.service';
+import { Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { randomUUID } from 'crypto';
 
-@WebSocketGateway({ cors: true })
+@WebSocketGateway({ cors: { origin: '*' }, namespace: 'notifications' })
 export class MessagesWsGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  
-  @WebSocketServer() wss: Server;
+  @WebSocketServer() runtimeServer: Server;
+  private readonly logger = new Logger('NotificationsGateway');
 
-  constructor(
-    private readonly messagesWsService: MessagesWsService,
-    private readonly jwtService: JwtService
-  ) {}
+  constructor(private readonly jwtService: JwtService) {}
 
-  async handleConnection( client: Socket ) {
+  async handleConnection(client: Socket) {
     const token = client.handshake.headers.authentication as string;
-    let payload: JwtPayload;
-
     try {
-      payload = this.jwtService.verify( token );
-      await this.messagesWsService.registerClient( client, payload.id );
-
-    } catch (error) {
+      const payload = this.jwtService.verify(token);
+      this.logger.log(`Admin conectado: ${payload.id}`);
+      client.join('admins'); // Unimos al cliente a la sala de administradores
+    } catch (e) {
       client.disconnect();
       return;
     }
-
-    // console.log({ payload })    
-    // console.log('Cliente conectado:', client.id );
-    
-
-    this.wss.emit('clients-updated', this.messagesWsService.getConnectedClients() );
   }
 
-  handleDisconnect( client: Socket ) {
-    // console.log('Cliente desconectado', client.id )
-    this.messagesWsService.removeClient( client.id );
-
-    this.wss.emit('clients-updated', this.messagesWsService.getConnectedClients() );
+  handleDisconnect(client: Socket) {
+    this.logger.log(`Cliente desconectado: ${client.id}`);
   }
 
-  @SubscribeMessage('message-from-client')
-  onMessageFromClient( client: Socket, payload: NewMessageDto ) {
-  
-    //! Emite únicamente al cliente.
-    // client.emit('message-from-server', {
-    //   fullName: 'Soy Yo!',
-    //   message: payload.message || 'no-message!!'
-    // });
-
-    //! Emitir a todos MENOS, al cliente inicial
-    // client.broadcast.emit('message-from-server', {
-    //   fullName: 'Soy Yo!',
-    //   message: payload.message || 'no-message!!'
-    // });
-
-    this.wss.emit('message-from-server', {
-      fullName: this.messagesWsService.getUserFullName(client.id),
-      message: payload.message || 'no-message!!'
+  // Método para emitir notificaciones desde otros servicios
+  notifyAdmins(type: 'stock' | 'order' | 'info', message: string, data?: any) {
+    this.runtimeServer.to('admins').emit('new-notification', {
+      id: randomUUID(),
+      type,
+      title: this.getTitleByType(type),
+      description: message,
+      time: new Date().toISOString(),
+      read: false,
+      data
     });
-
   }
 
-
+  private getTitleByType(type: string) {
+    if (type === 'stock') return 'Alerta de Inventario';
+    if (type === 'order') return 'Nuevo Pedido';
+    return 'Notificación del Sistema';
+  }
 }

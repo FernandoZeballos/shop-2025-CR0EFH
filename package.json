@@ -1,12 +1,12 @@
 {
-  "name": "teslo-shop",
-  "version": "0.0.1",
-  "description": "",
+  "name": "mirian-backend",
+  "version": "1.0.0",
+  "description": "Mirian API - Tienda Online",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
-    "node": "17.x"
+    "node": ">=17.0.0"
   },
   "scripts": {
     "prebuild": "rimraf dist",
@@ -16,6 +16,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "nest start",
+    "seed": "curl http://localhost:4000/api/seed",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -24,6 +25,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.21.0",
     "@nestjs/common": "^10.3.8",
     "@nestjs/config": "^3.2.2",
     "@nestjs/core": "^10.3.8",
@@ -34,18 +36,18 @@
     "@nestjs/platform-socket.io": "^10.3.8",
     "@nestjs/serve-static": "^4.0.2",
     "@nestjs/swagger": "^7.3.1",
+    "@nestjs/throttler": "^5.1.2",
     "@nestjs/typeorm": "^10.0.2",
-    "@nestjs/websockets": "^10.3.8",
     "bcrypt": "^5.1.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "helmet": "^7.1.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.11.5",
     "reflect-metadata": "^0.2.2",
     "rimraf": "^5.0.5",
     "rxjs": "^7.8.1",
-    "socket.io": "^4.7.5",
     "typeorm": "^0.3.20",
     "uuid": "^9.0.1"
   },
@@ -64,7 +66,10 @@
     "@typescript-eslint/eslint-plugin": "^7.7.0",
     "@typescript-eslint/parser": "^7.7.0",
     "eslint": "^8.56.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.5",
     "jest": "29.7.0",
+    "prettier": "^3.8.1",
     "source-map-support": "^0.5.21",
     "supertest": "^6.3.4",
     "ts-jest": "29.1.2",

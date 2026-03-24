@@ -24,12 +24,12 @@ export class PaginationDto {
 
   @ApiProperty({
     default: '',
-    description: 'Filter results by gender',
-    enum: ['men', 'women', 'unisex', 'kid', ''],
-    example: 'men',
+    description: 'Filter results by category',
+    enum: ['ropa', 'cosmetica', 'regalos', 'impresiones', ''],
+    example: 'ropa',
   })
   @IsOptional()
-  gender?: 'men' | 'women' | 'unisex' | 'kid' | '';
+  category?: 'ropa' | 'cosmetica' | 'regalos' | 'impresiones' | '';
 
   @ApiProperty({
     required: false,
@@ -53,13 +53,13 @@ export class PaginationDto {
 
   @ApiProperty({
     required: false,
-    description: 'Filtrar resultados por tallas. Ejemplo: "XS,S,M"',
+    description: 'Filtrar resultados por unidades. Ejemplo: "kg,g,u"',
     isArray: false,
-    example: 'XS,S,M',
+    example: 'kg,g,u',
   })
   @IsOptional()
   @Type(() => String)
-  sizes?: string;
+  units?: string;
 
   @ApiProperty({
     required: false,
@@ -69,4 +69,40 @@ export class PaginationDto {
   @IsOptional()
   @Type(() => String)
   q?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar resultados por talles. Ejemplo: "S,M,L"',
+    example: 'S,M',
+  })
+  @IsOptional()
+  @Type(() => String)
+  sizes?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar resultados por genero. Ejemplo: "men,women"',
+    example: 'men',
+  })
+  @IsOptional()
+  @Type(() => String)
+  gender?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar resultados solo ofertas (true/false)',
+    example: 'true',
+  })
+  @IsOptional()
+  @Type(() => String)
+  isOnOffer?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Filtrar resultados por nivel de stock (outOfStock, lowStock, inStock)',
+    example: 'outOfStock',
+  })
+  @IsOptional()
+  @Type(() => String)
+  stockFilter?: string;
 }
